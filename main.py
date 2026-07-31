@@ -1,123 +1,231 @@
+import argparse
+import calendar
 import json
+import logging
 import os
 import random
 import shutil
+import sys
 from collections import Counter
-import matplotlib.pyplot as plt
-from matplotlib.backends.backend_pdf import PdfPages
+from pathlib import Path
+from urllib.parse import urlparse
 
+import matplotlib.pyplot as plt
 import qrcode
+import qrcode.image.svg
 import spotipy
 import typst
+from matplotlib.backends.backend_pdf import PdfPages
 from spotipy import SpotifyClientCredentials
-import qrcode.image.svg
-import logging
-import calendar
+from spotipy.exceptions import SpotifyException
 
-logging.basicConfig(level=logging.INFO)
-random.seed("hitster")
+LOGGER = logging.getLogger("hitster")
+DEFAULT_OUTPUT_DIR = Path("output")
+RANDOM_SEED = "hitster"
 
 
-def get_env_var(key):
-    value = os.getenv(key)
+def get_env_var(key: str) -> str:
+    value = os.getenv(key, "").strip()
     if not value:
-        raise EnvironmentError(f"Environment variable {key} is required but not set.")
+        raise EnvironmentError(
+            f"Miljövariabeln {key} saknas. Se .env.example och README.md."
+        )
     return value
 
 
-def resolve_date(date_str):
-    date_parts = date_str.split("-")[::-1]
-    parts = [""] * (3 - len(date_parts)) + date_parts
+def extract_playlist_id(value: str) -> str:
+    value = value.strip()
+    if not value:
+        raise ValueError("Spellistans ID eller URL får inte vara tom.")
 
-    day = f"{int(parts[0])}." if parts[0] else ""
-    month = calendar.month_name[int(parts[1])] if parts[1] else ""
-    year = parts[2]
+    if value.startswith("spotify:playlist:"):
+        playlist_id = value.rsplit(":", 1)[-1]
+    elif value.startswith(("http://", "https://")):
+        parts = [part for part in urlparse(value).path.split("/") if part]
+        try:
+            playlist_id = parts[parts.index("playlist") + 1]
+        except (ValueError, IndexError) as exc:
+            raise ValueError("Spotify-länken ser inte ut som en spellistelänk.") from exc
+    else:
+        playlist_id = value
 
+    playlist_id = playlist_id.split("?")[0].strip()
+    if not playlist_id:
+        raise ValueError("Kunde inte läsa spellistans ID.")
+    return playlist_id
+
+
+def resolve_date(date_str: str) -> tuple[str, str, str]:
+    parts = date_str.split("-")
+    year = parts[0] if parts else ""
+    month = calendar.month_name[int(parts[1])] if len(parts) >= 2 else ""
+    day = f"{int(parts[2])}." if len(parts) >= 3 else ""
     return day, month, year
 
 
-def get_playlist_songs(sp, playlist_id):
-    songs = []
-    results = sp.playlist_tracks(playlist_id)
+def get_playlist_songs(sp: spotipy.Spotify, playlist_id: str) -> list[dict]:
+    songs: list[dict] = []
+    seen_ids: set[str] = set()
+    results = sp.playlist_items(
+        playlist_id,
+        additional_types=("track",),
+        fields=(
+            "items(track(id,name,artists(name),album(release_date),"
+            "external_urls(spotify),is_local)),next"
+        ),
+    )
 
     while results:
-        for item in results["items"]:
-            track = item["track"]
-            if track:
-                day, month, year = resolve_date(track["album"]["release_date"])
-                songs.append(
-                    {
-                        "name": track["name"],
-                        "artists": [artist["name"] for artist in track["artists"]],
-                        "day": day,
-                        "month": month,
-                        "year": year,
-                        "release_date": track["album"]["release_date"],
-                        "url": track["external_urls"]["spotify"],
-                        "id": track["id"],
-                    }
-                )
+        for item in results.get("items", []):
+            track = item.get("track")
+            if not track or track.get("is_local"):
+                continue
 
-        results = sp.next(results) if results["next"] else None
+            track_id = track.get("id")
+            release_date = track.get("album", {}).get("release_date", "")
+            spotify_url = track.get("external_urls", {}).get("spotify")
+            if not track_id or not release_date or not spotify_url or track_id in seen_ids:
+                continue
 
-    random.shuffle(songs)
+            day, month, year = resolve_date(release_date)
+            songs.append(
+                {
+                    "name": track.get("name", "Okänd låt"),
+                    "artists": [
+                        artist.get("name", "Okänd artist")
+                        for artist in track.get("artists", [])
+                    ],
+                    "day": day,
+                    "month": month,
+                    "year": year,
+                    "release_date": release_date,
+                    "url": spotify_url,
+                    "id": track_id,
+                }
+            )
+            seen_ids.add(track_id)
+
+        results = sp.next(results) if results.get("next") else None
+
+    if not songs:
+        raise ValueError(
+            "Spellistan innehåller inga användbara Spotify-låtar. "
+            "Kontrollera att den är publik och inte bara innehåller lokala filer."
+        )
+
+    random.Random(RANDOM_SEED).shuffle(songs)
     return songs
 
 
-def generate_qr_codes(songs):
-    if os.path.isdir("qr_codes"):
-        shutil.rmtree("qr_codes")
-    os.mkdir("qr_codes")
+def generate_qr_codes(songs: list[dict], qr_dir: Path) -> None:
+    if qr_dir.exists():
+        shutil.rmtree(qr_dir)
+    qr_dir.mkdir(parents=True)
 
     for song in songs:
-        img = qrcode.make(song["url"], image_factory=qrcode.image.svg.SvgPathImage)
-        img.save(f"qr_codes/{song["id"]}.svg")
+        image = qrcode.make(
+            song["url"], image_factory=qrcode.image.svg.SvgPathImage
+        )
+        image.save(qr_dir / f'{song["id"]}.svg')
 
 
-def generate_overview_pdf(songs, output_pdf):
-    year_counts = Counter(int(song["year"]) for song in songs if "year" in song)
+def generate_overview_pdf(songs: list[dict], output_pdf: Path) -> None:
+    year_counts = Counter(
+        int(song["year"]) for song in songs if str(song.get("year", "")).isdigit()
+    )
+    if not year_counts:
+        LOGGER.warning("Ingen giltig årtalsinformation hittades; hoppar över översikten.")
+        return
 
-    min_year = min(year_counts.keys())
-    max_year = max(year_counts.keys())
-    all_years = list(range(min_year, max_year + 1))
+    all_years = list(range(min(year_counts), max(year_counts) + 1))
     counts = [year_counts.get(year, 0) for year in all_years]
 
-    plt.figure()
-    plt.bar(all_years, counts, color="black")
-    plt.ylabel("number of songs released")
-    plt.xticks()
+    figure = plt.figure(figsize=(11.7, 8.3))
+    plt.bar(all_years, counts)
+    plt.title("Låtar per utgivningsår")
+    plt.xlabel("År")
+    plt.ylabel("Antal låtar")
+    plt.tight_layout()
 
     with PdfPages(output_pdf) as pdf:
-        pdf.savefig()
-        plt.close()
+        pdf.savefig(figure)
+    plt.close(figure)
 
 
-def main():
-    sp = spotipy.Spotify(
-        auth_manager=SpotifyClientCredentials(
-            client_id=get_env_var("CLIENT_ID"),
-            client_secret=get_env_var("CLIENT_SECRET"),
-        )
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Skapa utskrivbara musikkort från en Spotify-spellista."
     )
+    parser.add_argument(
+        "playlist",
+        nargs="?",
+        help="Spotify-spellistans URL, URI eller ID. PLAYLIST_ID används annars.",
+    )
+    parser.add_argument(
+        "--output-dir",
+        default=str(DEFAULT_OUTPUT_DIR),
+        help="Mapp för PDF, JSON och QR-koder (standard: output).",
+    )
+    return parser.parse_args()
 
-    logging.info("Starting Spotify song retrieval")
-    songs = get_playlist_songs(sp, get_env_var("PLAYLIST_ID"))
 
-    logging.info("Writing songs to file")
-    with open("songs.json", "w") as file:
-        json.dump(songs, file, indent=4)
+def main() -> int:
+    args = parse_args()
+    output_dir = Path(args.output_dir).resolve()
+    output_dir.mkdir(parents=True, exist_ok=True)
 
-    logging.info("Generating QR codes")
-    generate_qr_codes(songs)
+    try:
+        playlist_id = extract_playlist_id(args.playlist or get_env_var("PLAYLIST_ID"))
+        spotify = spotipy.Spotify(
+            auth_manager=SpotifyClientCredentials(
+                client_id=get_env_var("CLIENT_ID"),
+                client_secret=get_env_var("CLIENT_SECRET"),
+            ),
+            requests_timeout=20,
+            retries=3,
+        )
 
-    logging.info("Compiling Cards PDF")
-    typst.compile("hitster.typ", output="hitster.pdf")
+        LOGGER.info("Hämtar låtar från Spotify")
+        songs = get_playlist_songs(spotify, playlist_id)
 
-    logging.info("Compiling Year Overview PDF")
-    generate_overview_pdf(songs, "overview.pdf")
+        songs_path = output_dir / "songs.json"
+        LOGGER.info("Sparar %s låtar i %s", len(songs), songs_path)
+        songs_path.write_text(
+            json.dumps(songs, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
 
-    logging.info("Done")
+        qr_dir = output_dir / "qr_codes"
+        LOGGER.info("Skapar QR-koder")
+        generate_qr_codes(songs, qr_dir)
+
+        LOGGER.info("Skapar kort-PDF")
+        template_source = Path("hitster.typ").resolve()
+        if not template_source.exists():
+            raise FileNotFoundError("Filen hitster.typ saknas.")
+        template_copy = output_dir / "hitster.typ"
+        shutil.copy2(template_source, template_copy)
+        try:
+            typst.compile(
+                str(template_copy),
+                output=str(output_dir / "hitster.pdf"),
+                root=str(output_dir),
+            )
+        finally:
+            template_copy.unlink(missing_ok=True)
+
+        LOGGER.info("Skapar årtalsöversikt")
+        generate_overview_pdf(songs, output_dir / "overview.pdf")
+
+        LOGGER.info("Klart: %s", output_dir)
+        return 0
+    except (EnvironmentError, ValueError, SpotifyException, OSError) as exc:
+        LOGGER.error("%s", exc)
+        return 1
+    except Exception:
+        LOGGER.exception("Ett oväntat fel inträffade.")
+        return 1
 
 
 if __name__ == "__main__":
-    main()
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+    sys.exit(main())
