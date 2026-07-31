@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Hitster Kortstudio</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="hero">
+    <div><span class="eyebrow">Spotify → utskrivbara musikkort</span><h1>Hitster Kortstudio</h1><p>Importera en Spotify-spellista, skapa QR-kort och skriv ut dem dubbelsidigt direkt i webbläsaren.</p></div>
+    <button id="loginBtn" class="spotify">Anslut Spotify</button>
+  </header>
+
+  <main>
+    <section class="panel setup">
+      <h2>1. Spotify-inställning</h2>
+      <p>Skapa en Spotify-app och lägg till denna sida som Redirect URI. Klistra sedan in appens Client ID.</p>
+      <div class="row"><label>Spotify Client ID<input id="clientId" autocomplete="off" placeholder="Exempel: a1b2c3..."></label><button id="saveClientBtn">Spara</button></div>
+      <small>Client ID sparas bara lokalt på din enhet. Ingen Client Secret används.</small>
+    </section>
+
+    <section class="panel">
+      <h2>2. Välj spellista</h2>
+      <div class="row"><label>Spotify-länk eller spelliste-ID<input id="playlistInput" placeholder="https://open.spotify.com/playlist/..."></label><button id="loadBtn">Hämta låtar</button></div>
+      <div id="status" role="status">Inte ansluten.</div>
+    </section>
+
+    <section id="controls" class="panel hidden">
+      <h2>3. Anpassa och skriv ut</h2>
+      <div class="options">
+        <label><input id="shuffle" type="checkbox" checked> Blanda korten</label>
+        <label><input id="showDate" type="checkbox" checked> Visa fullständigt datum</label>
+        <label>Max antal<input id="limit" type="number" min="1" max="500" value="100"></label>
+      </div>
+      <div class="actions"><button id="renderBtn">Skapa kort</button><button id="printBtn" class="primary">Skriv ut / Spara PDF</button></div>
+      <p id="summary"></p>
+    </section>
+
+    <section id="cards" class="cards" aria-live="polite"></section>
+  </main>
+
+  <footer>Fristående fanprojekt. Spotify och Hitster tillhör respektive rättighetsinnehavare.</footer>
+</body>
+</html>
