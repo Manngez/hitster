@@ -1,3 +1,10 @@
-.venv
-.idea
-qr_codes
+__pycache__/
+*.py[cod]
+.venv/
+.idea/
+.env
+output/
+qr_codes/
+songs.json
+hitster.pdf
+overview.pdf
