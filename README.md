@@ -1,64 +1,94 @@
 # Hitster Card Generator
 
-This project generates printable [Hitster](https://hitstergame.com) cards from a Spotify playlist. It retrieves song information from Spotify, generates QR codes linking to the songs, and creates a duplex printable PDF with cards using [Typst](https://typst.app).
+Skapa utskrivbara musikkort från en Spotify-spellista. Programmet hämtar låtdata, skapar QR-koder och bygger en dubbelsidig PDF som kan skrivas ut och klippas till kort.
 
-If you find this DIY Hitster project useful, consider giving it a star :) !
+| Framsida | Baksida |
+| --- | --- |
+| ![Framsida](hitster_front.jpg) | ![Baksida](hitster_back.jpg) |
 
-| Page Front | Page Back |
-| ------------- | ------------- |
-| ![Hitster Front](hitster_front.jpg) | ![Hitster Back](hitster_back.jpg)  |
+## Funktioner
 
-## ✨ Features
+- Tar emot Spotify-spellistans URL, URI eller ID.
+- Hämtar alla låtar med automatisk sidindelning.
+- Hoppar över lokala eller ogiltiga låtar.
+- Tar bort dubbletter.
+- Skapar QR-koder till Spotify.
+- Skapar `hitster.pdf`, `overview.pdf` och `songs.json` i mappen `output`.
+- Ger tydliga felmeddelanden vid saknade nycklar eller otillgänglig spellista.
 
--   Spotify Integration: Fetches song details directly from a Spotify playlist.  
--   QR Code Generation: Creates QR codes for each song, linking to its Spotify URL.  
--   Printable Cards: Generates a PDF with formatted cards, ready for printing.  
--   Configurable Layout: Allows customization of card size and page layout.
+## Krav
 
-## ⚙️ Prerequisites
+- Python 3.12 eller senare
+- Poetry
+- Ett Spotify Developer-konto med Client ID och Client Secret
 
--   Python ^3.12 
--   Poetry (for dependency management)  
--   Spotify Developer Account (to obtain client credentials)
+## Installation
 
-## 🛠️ Setup
+```bash
+git clone https://github.com/Manngez/hitster.git
+cd hitster
+poetry install
+```
 
-1.  Clone the repository:  
-2.  Install dependencies using Poetry:  
-    ```bash
-    poetry install
-    ```  
-3.  Set up Spotify API credentials:  
-    -   Create a Spotify Developer account and create an app to get your `CLIENT_ID` and `CLIENT_SECRET`.  
-    -   Set the following environment variables:  
-        ```bash
-        export CLIENT_ID="your_client_id"
-        export CLIENT_SECRET="your_client_secret"
-        export PLAYLIST_ID="your_playlist_id"
-        ```
+Skapa miljövariabler från exemplet i `.env.example`.
 
-## ▶️ Usage
+Linux/macOS:
 
-1.  Run the `main.py` script:  
-    ```bash
-    poetry run python main.py
-    ```  
-2.  Print the `hitster.pdf` file:  
-    -   Open the `hitster.pdf` file and duplex print it.  
-    -   Cut along the provided markings to create the Hitster cards.
+```bash
+export CLIENT_ID="din_client_id"
+export CLIENT_SECRET="din_client_secret"
+export PLAYLIST_ID="din_spelliste_url_eller_id"
+```
 
-## 🎲 How to Play
+Windows PowerShell:
 
-1.  Open your camera app and scan the QR code.  
-2.  Spotify will launch and the song will start playing.  
-3.  After scanning, quickly look away to keep things fair!  
-    - Since the song title and artist will be visible, the person scanning should not be the one guessing.  
-    - Since the release year might be visible on the cover, the person scanning should scan and look away.  
-4.  Have fun!
+```powershell
+$env:CLIENT_ID="din_client_id"
+$env:CLIENT_SECRET="din_client_secret"
+$env:PLAYLIST_ID="din_spelliste_url_eller_id"
+```
 
-## 🎨 Customization
+## Körning
 
--   Card Layout: Modify the `hitster.typ` file to customize the card layout, size, and appearance.  
--   Spotify Playlist: Change the `PLAYLIST_ID` environment variable to use a different Spotify playlist.  
--   Card Dimensions: Change the `card_size`, `rows`, and `cols` variables in `hitster.typ` to adjust the card dimensions and page layout.  
--   Marking Size: Change the `marking_padding` to adjust the space for cutting.
+Med `PLAYLIST_ID`:
+
+```bash
+poetry run python main.py
+```
+
+Eller skicka spellistelänken direkt:
+
+```bash
+poetry run python main.py "https://open.spotify.com/playlist/EXEMPEL"
+```
+
+Valfri målmapp:
+
+```bash
+poetry run python main.py "SPELLISTA" --output-dir mina-kort
+```
+
+Resultaten sparas normalt i:
+
+```text
+output/
+├── hitster.pdf
+├── overview.pdf
+├── songs.json
+└── qr_codes/
+```
+
+## Utskrift
+
+1. Öppna `output/hitster.pdf`.
+2. Välj dubbelsidig utskrift.
+3. Testa först ett ark för att kontrollera vändning och passning.
+4. Klipp längs markeringarna.
+
+## Anpassning
+
+Ändra `hitster.typ` för att justera kortstorlek, antal rader och kolumner, marginaler och skärmarkeringar.
+
+## Viktigt
+
+Projektet är ett fristående verktyg för privata musikkort och är inte anslutet till Spotify eller Hitster. Följ respektive tjänsts villkor och använd materialet privat.
